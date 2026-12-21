@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draufsicht der Fläche</title>
+<style>
+:root {
+  --bg: #ffffff; --fg: #1a1f26; --muted: #46505e; --card: #ffffff; --line: #b9c3d0;
+  --accent: #0b4fbf; --accent-fg: #ffffff; --focus: #b35900;
+}
+html.dunkel {
+  --bg: #0e1117; --fg: #e8edf3; --muted: #aeb8c6; --card: #171c24; --line: #3a4658;
+  --accent: #8ab8ff; --accent-fg: #0b1220; --focus: #ffb454;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; overflow-x: hidden; }
+.seite { width: 100%; padding: 2px 2px 6px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.steuerung { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 8px; }
+.knoepfe { display: flex; flex-wrap: wrap; gap: 6px; }
+button, select, input[type=range] { font: inherit; color: inherit; }
+button { min-height: 40px; min-width: 40px; padding: 2px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.haupt { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; min-width: 110px; }
+.wahl { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; color: var(--muted); }
+.wahl select { min-height: 40px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); padding: 2px 6px; }
+.zeitblock { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.zeitblock label { font-size: 0.875rem; color: var(--muted); }
+.zeitblock input[type=range] { flex: 1 1 140px; min-width: 0; width: 100%; accent-color: var(--accent); height: 28px; }
+.zeitanzeige { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.felder { display: grid; grid-template-columns: minmax(0, 780px); gap: 12px; }
+@media (min-width: 640px) { .felder.zwei { grid-template-columns: minmax(0, 780px) minmax(0, 780px); } }
+.feld { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px 8px; min-width: 0; background: var(--card); }
+.feld h2 { font-size: 1rem; margin: 0; }
+.unter { font-size: 0.8125rem; color: var(--muted); margin: 0; }
+.leinwand { display: block; width: 100%; height: auto; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; touch-action: manipulation; cursor: pointer; }
+.zaehler { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; }
+.zaehler div { display: flex; flex-direction: column; border-left: 3px solid var(--line); padding: 0 6px; min-width: 0; }
+.zaehler b { font-size: 1.125rem; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.zaehler span { font-size: 0.8125rem; color: var(--muted); }
+.auswahl { font-size: 0.875rem; margin: 4px 0 0; min-height: 1.4em; }
+details { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; background: var(--card); }
+summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-weight: 600; font-size: 0.9375rem; }
+summary::before { content: "▸ "; margin-right: 4px; }
+details[open] summary::before { content: "▾ "; }
+.legende { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 12px; }
+.legende li { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; }
+.legende canvas { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 4px; }
+.klein { font-size: 0.8125rem; color: var(--muted); margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="seite">
+  <noscript><p>Die Draufsicht braucht JavaScript.</p></noscript>
+  <div class="steuerung" role="group" aria-label="Wiedergabe">
+    <div class="knoepfe">
+      <button type="button" id="b-anfang" aria-label="Zurück zum Anfang des Ausschnitts">Neustart</button>
+      <button type="button" id="b-zurueck" aria-label="Einen Takt zurück">&minus;1 Takt</button>
+      <button type="button" id="b-spiel" class="haupt">Abspielen</button>
+      <button type="button" id="b-vor" aria-label="Einen Takt vor">+1 Takt</button>
+    </div>
+    <label class="wahl">Tempo
+      <select id="tempo"><option value="2">langsam</option><option value="5" selected>mittel</option><option value="14">schnell</option></select>
+    </label>
+    <label class="wahl">Fahrzeug
+      <select id="auswahl"><option value="-1">keines</option></select>
+    </label>
+    <div class="zeitblock">
+      <label for="regler">Takt</label>
+      <input type="range" id="regler" min="0" max="100" step="1" value="0">
+      <span class="zeitanzeige" id="zeit-text" aria-hidden="true">0</span>
+    </div>
+  </div>
+  <div class="felder" id="felder"></div>
+  <details id="legendenkasten">
+    <summary>Legende und Bedienung</summary>
+    <ul class="legende" id="legende"></ul>
+    <p class="klein">Antippen eines Fahrzeugs (oder die Auswahl „Fahrzeug“) zeigt sein Ziel und, wo das Verfahren sie hat, seine nächsten Felder.</p>
+    <p class="klein">Die Draufsicht rechnet nichts. Sie spielt das Protokoll des Laufs ab; das Gleiten zwischen zwei Takten ist nur Darstellung.</p>
+    <p class="klein">Tastatur: Leertaste startet und stoppt, Pfeil links und rechts gehen einen Takt (mit Umschalttaste zehn), Pos1 und Ende springen an den Anfang und ans Ende, Plus und Minus ändern das Tempo.</p>
+  </details>
+  <p class="sr-only" id="sr-text" aria-live="off">Draufsicht wird aufgebaut.</p>
+</div>
+
+<script id="daten" type="application/json">__DATEN__</script>
+
+<script id="kern">
+"use strict";
+/* Kern: wertet eine Szene zu einem Zeitpunkt aus (nur nachschlagen) und zeichnet. Ohne DOM benutzbar.
+   Zeiten sind Takte des Laufs; Zustand t = Positionen nach t Takten, der Bruchteil von t ist nur das Gleiten zum nächsten Zustand. */
+var Kern = (function () {
+  var LANG = 10;                                      // ab so vielen Takten ohne Bewegung gilt ein Fahrzeug als stehend
+  var SCHRIFT = "system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif";
+  var FARBEN = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#882255", "#44AA99", "#999933", "#332288"];
+
+  function klemme(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  function farbe(i) { return FARBEN[i % FARBEN.length]; }
+
+  function palette(dunkel) {
+    if (dunkel) {
+      return { bg: "#171c24", gang: "#242c38", regal: "#4a5568", regalRand: "#5c6a80", pfeil: "#8d9bb0", text: "#e8edf3", muted: "#aeb8c6",
+        faehrt: "#6fb1ff", wartet: "#ffb454", steht: "#ff6b63", frei: "#8b97a8", kreis: "#ff79c6", erbt: "#4cd4b0", troedelt: "#ffe066", auswahl: "#ffffff", ziel: "#4cc38a" };
+    }
+    return { bg: "#ffffff", gang: "#f1f3f7", regal: "#c3ccd9", regalRand: "#aab5c5", pfeil: "#7b8798", text: "#1a1f26", muted: "#46505e",
+      faehrt: "#0b5cc4", wartet: "#b86e00", steht: "#c1272d", frei: "#7b8798", kreis: "#b0007a", erbt: "#00785c", troedelt: "#7a5c00", auswahl: "#111111", ziel: "#1a7f37" };
+  }
+
+  function vorbereiten(sz) {
+    if (sz._bereit) { return sz; }
+    var b = sz.karte.b, frei = sz.karte.frei, pfeile = [], i;
+    for (i = 0; i < frei.length; i++) { pfeile.push([]); }
+    sz.karte.einbahn.forEach(function (k) {
+      pfeile[k[0]].push([frei[k[1]][0] - frei[k[0]][0], frei[k[1]][1] - frei[k[0]][1]]);
+    });
+    var gang = {};
+    frei.forEach(function (p) { gang[p[1] * b + p[0]] = true; });
+    var arten = {};
+    (sz.marken || []).forEach(function (liste) { liste.forEach(function (m) { arten[m[1]] = true; }); });
+    var leer = !!sz.ziel && sz.ziel.some(function (zs) { return zs.indexOf(-1) >= 0; });
+    sz._pfeile = pfeile; sz._gang = gang; sz._arten = arten; sz._leerlauf = leer;
+    sz._bereit = true;
+    return sz;
+  }
+
+  function zustand(steht, ziel) {
+    if (ziel === -1 && steht > 0) { return "frei"; }
+    if (steht === 0) { return "faehrt"; }
+    return steht >= LANG ? "steht" : "wartet";
+  }
+
+  // ---------------------------------------------------------------- Auswertung
+  function auswerten(sz, t) {
+    vorbereiten(sz);
+    t = klemme(t, sz.von, sz.bis);
+    var tk = Math.floor(t), f = t - tk, k = tk - sz.von, i;
+    var frei = sz.karte.frei, naechster = f > 0 && tk < sz.bis;
+    var z = { t: t, tk: tk, f: f, k: k, fahrzeuge: [], fertig: sz.fertig ? sz.fertig[k] : null, stehend: 0, wartend: 0, fahrend: 0, extra: [] };
+    var je = {};
+    if (sz.marken) { sz.marken[k].forEach(function (m) { (je[m[0]] = je[m[0]] || []).push(m[1]); }); }
+    for (i = 0; i < sz.n; i++) {
+      var a = sz.pos[k][i], c = naechster ? sz.pos[k + 1][i] : a;
+      var x = frei[a][0] + (frei[c][0] - frei[a][0]) * f, y = frei[a][1] + (frei[c][1] - frei[a][1]) * f;
+      var ziel = sz.ziel ? sz.ziel[k][i] : null;
+      var art;
+      if (naechster && c !== a) { art = "faehrt"; }
+      else { art = zustand(sz.steht[naechster ? k + 1 : k][i], sz.ziel ? sz.ziel[naechster ? k + 1 : k][i] : null); }
+      if (sz.steht[k][i] >= LANG) { z.stehend++; } else if (sz.steht[k][i] > 0 && ziel !== -1) { z.wartend++; } else if (sz.steht[k][i] === 0) { z.fahrend++; }
+      z.fahrzeuge.push({ i: i, feld: a, x: x, y: y, art: art, steht: sz.steht[k][i], ziel: ziel === -1 ? null : ziel,
+        vorrang: sz.vorrang ? sz.vorrang[k][i] : null, marken: je[i] || [] });
+    }
+    (sz.zaehler || []).forEach(function (e) { z.extra.push([e[0], e[1][k]]); });
+    return z;
+  }
+
+  /* Reservierte Felder von Fahrzeug i ab dem Zustand tk: [{c: Feld, n: Takte voraus}], null wenn die Szene keine Reservierungen hat
+     oder die letzte Planung gescheitert ist. */
+  function reserviert(sz, tk, i) {
+    if (!sz.plaene) { return null; }
+    var p = null, t0 = 0, j;
+    for (j = 0; j < sz.plaene.length; j++) {
+      if (sz.plaene[j][0] <= tk) { p = sz.plaene[j][1]; t0 = sz.plaene[j][0]; }
+    }
+    if (!p) { return null; }
+    var aus = [], weg = p[i];
+    for (j = tk - t0 + 1; j < weg.length; j++) { aus.push({ c: weg[j], n: j - (tk - t0) }); }
+    return aus;
+  }
+
+  function beschreibung(sz, z) {
+    var teile = [];
+    if (z.fertig !== null) { teile.push("erreichte Ziele seit Beginn des Ausschnitts: " + z.fertig); }
+    teile.push("fahrend " + z.fahrend, "wartend " + z.wartend, "stehen mindestens " + LANG + " Takte: " + z.stehend);
+    var kreis = z.fahrzeuge.filter(function (v) { return v.marken.indexOf("kreis") >= 0; }).map(function (v) { return v.i + 1; });
+    if (kreis.length) { teile.push("Wartekreis: Fahrzeuge " + kreis.join(", ")); }
+    z.extra.forEach(function (e) { teile.push(e[0] + " " + e[1]); });
+    return teile.join("; ") + ".";
+  }
+
+  function fahrzeugText(sz, z, i) {
+    var v = z.fahrzeuge[i];
+    if (!v) { return ""; }
+    var s = "Fahrzeug " + (i + 1) + ": ";
+    s += v.art === "faehrt" ? "fährt" : v.art === "frei" ? "ohne Auftrag" : "steht seit " + v.steht + (v.steht === 1 ? " Takt" : " Takten");
+    if (v.vorrang !== null) { s += ", Vorrang " + v.vorrang + " von " + sz.n; }
+    if (v.marken.indexOf("kreis") >= 0) { s += ", gehört zum Wartekreis"; }
+    if (v.marken.indexOf("dahinter") >= 0) { s += ", wartet hinter einem Wartekreis"; }
+    if (v.marken.indexOf("troedelt") >= 0) { s += ", trödelt"; }
+    if (v.marken.indexOf("erbt") >= 0) { s += ", hat einen Vorrang geerbt"; }
+    if (sz.plaene && reserviert(sz, z.tk, i) === null) { s += "; Planung gescheitert, alle stehen einen Takt"; }
+    return s;
+  }
+
+  // ---------------------------------------------------------------- Geometrie und Zeichnen
+  function geometrie(w, sz) {
+    var rand = 3, c = (w - 2 * rand) / sz.karte.b;
+    return { w: w, h: Math.round(c * sz.karte.h + 2 * rand), c: c, rand: rand };
+  }
+  function mitte(g, x, y) { return [g.rand + (x + 0.5) * g.c, g.rand + (y + 0.5) * g.c]; }
+
+  function treffer(g, z, px, py) {
+    var best = -1, bd = Math.max(14, g.c * 0.9);
+    z.fahrzeuge.forEach(function (v) {
+      var m = mitte(g, v.x, v.y), d = Math.sqrt((m[0] - px) * (m[0] - px) + (m[1] - py) * (m[1] - py));
+      if (d < bd) { bd = d; best = v.i; }
+    });
+    return best;
+  }
+
+  function winkelpfeil(ctx, x, y, dx, dy, s) {
+    ctx.beginPath();
+    ctx.moveTo(x - dx * s - dy * s, y - dy * s + dx * s);
+    ctx.lineTo(x + dx * s * 0.4, y + dy * s * 0.4);
+    ctx.lineTo(x - dx * s + dy * s, y - dy * s - dx * s);
+    ctx.stroke();
+  }
+
+  function zeichneKarte(ctx, g, sz, pal) {
+    var x, y, c = g.c, b = sz.karte.b;
+    for (y = 0; y < sz.karte.h; y++) {
+      for (x = 0; x < b; x++) {
+        if (sz._gang[y * b + x]) {
+          ctx.fillStyle = pal.gang;
+          ctx.fillRect(g.rand + x * c, g.rand + y * c, c + 0.5, c + 0.5);
+        } else {
+          ctx.fillStyle = pal.regal;
+          ctx.fillRect(g.rand + x * c + 0.5, g.rand + y * c + 0.5, c - 1, c - 1);
+        }
+      }
+    }
+    ctx.strokeStyle = pal.pfeil;
+    ctx.lineWidth = Math.max(1, c * 0.07);
+    sz._pfeile.forEach(function (richtungen, i) {
+      var p = sz.karte.frei[i], m = mitte(g, p[0], p[1]);
+      richtungen.forEach(function (r) { winkelpfeil(ctx, m[0] + r[0] * c * 0.3, m[1] + r[1] * c * 0.3, r[0], r[1], c * 0.14); });
+    });
+  }
+
+  function zeichneWege(ctx, g, sz, z, pal, auswahl) {
+    if (!sz.wege) { return; }
+    sz.wege.forEach(function (weg, i) {
+      if (!weg.length) { return; }
+      var versatz = ((i % 5) - 2) * g.c * 0.07;
+      ctx.save();
+      ctx.globalAlpha = auswahl < 0 ? 0.75 : auswahl === i ? 1 : 0.2;
+      ctx.strokeStyle = farbe(i);
+      ctx.lineWidth = auswahl === i ? Math.max(3, g.c * 0.22) : Math.max(1.5, g.c * 0.1);
+      ctx.beginPath();
+      weg.forEach(function (feld, k) {
+        var p = sz.karte.frei[feld], m = mitte(g, p[0], p[1]);
+        if (k === 0) { ctx.moveTo(m[0] + versatz, m[1] + versatz); } else { ctx.lineTo(m[0] + versatz, m[1] + versatz); }
+      });
+      ctx.stroke();
+      var e = sz.karte.frei[weg[weg.length - 1]], me = mitte(g, e[0], e[1]);
+      ctx.strokeRect(me[0] - g.c * 0.2 + versatz, me[1] - g.c * 0.2 + versatz, g.c * 0.4, g.c * 0.4);
+      ctx.restore();
+    });
+  }
+
+  function zeichneAuswahl(ctx, g, sz, z, pal, i) {
+    var v = z.fahrzeuge[i];
+    if (!v) { return; }
+    var res = reserviert(sz, z.tk, i), c = g.c, gezeigt = {};
+    if (res) {
+      res.forEach(function (r) {
+        var p = sz.karte.frei[r.c];
+        ctx.save();
+        ctx.globalAlpha = klemme(0.55 - 0.035 * r.n, 0.15, 0.55);
+        ctx.fillStyle = pal.faehrt;
+        ctx.fillRect(g.rand + p[0] * c + 1, g.rand + p[1] * c + 1, c - 2, c - 2);
+        ctx.restore();
+        if (c >= 11 && !gezeigt[r.c]) {
+          gezeigt[r.c] = true;
+          var m = mitte(g, p[0], p[1]);
+          ctx.fillStyle = pal.text;
+          ctx.font = Math.round(c * 0.5) + "px " + SCHRIFT;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(r.n), m[0], m[1]);
+        }
+      });
+    }
+    if (v.ziel !== null) {
+      var q = sz.karte.frei[v.ziel], mz = mitte(g, q[0], q[1]);
+      ctx.strokeStyle = pal.ziel;
+      ctx.lineWidth = Math.max(2, c * 0.14);
+      ctx.beginPath();
+      ctx.arc(mz[0], mz[1], c * 0.42, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(mz[0] - c * 0.6, mz[1]); ctx.lineTo(mz[0] + c * 0.6, mz[1]);
+      ctx.moveTo(mz[0], mz[1] - c * 0.6); ctx.lineTo(mz[0], mz[1] + c * 0.6);
+      ctx.stroke();
+    }
+  }
+
+  function zeichen(ctx, x, y, c, art, pal) {
+    if (art === "faehrt") {
+      ctx.fillStyle = pal.faehrt;
+      ctx.beginPath(); ctx.arc(x, y, c * 0.36, 0, 2 * Math.PI); ctx.fill();
+    } else if (art === "wartet") {
+      ctx.fillStyle = pal.bg;
+      ctx.beginPath(); ctx.arc(x, y, c * 0.32, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = pal.wartet;
+      ctx.lineWidth = Math.max(2, c * 0.16);
+      ctx.stroke();
+    } else if (art === "steht") {
+      ctx.fillStyle = pal.steht;
+      ctx.fillRect(x - c * 0.34, y - c * 0.34, c * 0.68, c * 0.68);
+    } else {
+      ctx.fillStyle = pal.frei;
+      ctx.beginPath();
+      ctx.moveTo(x, y - c * 0.3); ctx.lineTo(x + c * 0.3, y); ctx.lineTo(x, y + c * 0.3); ctx.lineTo(x - c * 0.3, y);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  function marke(ctx, x, y, c, art, pal) {
+    ctx.save();
+    if (art === "kreis") {
+      ctx.strokeStyle = pal.kreis;
+      ctx.lineWidth = Math.max(2, c * 0.14);
+      ctx.strokeRect(x - c * 0.48, y - c * 0.48, c * 0.96, c * 0.96);
+    } else if (art === "dahinter") {
+      ctx.strokeStyle = pal.kreis;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath(); ctx.arc(x, y, c * 0.48, 0, 2 * Math.PI); ctx.stroke();
+    } else if (art === "troedelt") {
+      ctx.strokeStyle = pal.troedelt;
+      ctx.lineWidth = Math.max(2, c * 0.13);
+      ctx.beginPath();
+      ctx.moveTo(x, y - c * 0.66); ctx.lineTo(x + c * 0.58, y + c * 0.42); ctx.lineTo(x - c * 0.58, y + c * 0.42);
+      ctx.closePath(); ctx.stroke();
+    } else if (art === "erbt") {
+      ctx.strokeStyle = pal.erbt;
+      ctx.lineWidth = Math.max(1.5, c * 0.1);
+      ctx.beginPath(); ctx.arc(x, y, c * 0.5, 0, 2 * Math.PI); ctx.stroke();
+    } else if (art === "hervor") {
+      ctx.strokeStyle = pal.kreis;
+      ctx.lineWidth = Math.max(2, c * 0.16);
+      ctx.beginPath(); ctx.arc(x, y, c * 0.52, 0, 2 * Math.PI); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Zusammenhängende Gruppen: im Wartekreis steht jedes Fahrzeug neben dem, auf dessen Feld es will; getrennte Kreise bekommen getrennte Rahmen
+  function gruppen(teile) {
+    var offen = teile.slice(), aus = [];
+    while (offen.length) {
+      var gruppe = [offen.pop()];
+      for (var k = 0; k < gruppe.length; k += 1) {
+        for (var j = offen.length - 1; j >= 0; j -= 1) {
+          if (Math.abs(offen[j].x - gruppe[k].x) + Math.abs(offen[j].y - gruppe[k].y) <= 1) { gruppe.push(offen.splice(j, 1)[0]); }
+        }
+      }
+      aus.push(gruppe);
+    }
+    return aus;
+  }
+
+  function umrandung(ctx, g, z, pal) {
+    gruppen(z.fahrzeuge.filter(function (v) { return v.marken.indexOf("kreis") >= 0; })).forEach(function (teile) { rahmen(ctx, g, teile, pal); });
+  }
+
+  function rahmen(ctx, g, teile, pal) {
+    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, c = g.c;
+    teile.forEach(function (v) {
+      var m = mitte(g, v.x, v.y);
+      x0 = Math.min(x0, m[0]); y0 = Math.min(y0, m[1]); x1 = Math.max(x1, m[0]); y1 = Math.max(y1, m[1]);
+    });
+    x0 -= c * 0.85; y0 -= c * 0.85; x1 += c * 0.85; y1 += c * 0.85;
+    ctx.save();
+    ctx.strokeStyle = pal.kreis;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.restore();
+    var text = "Wartekreis", h = Math.round(klemme(c, 10, 14));
+    ctx.font = "bold " + h + "px " + SCHRIFT;
+    var breit = ctx.measureText(text).width + 8;
+    var lx = klemme((x0 + x1) / 2 - breit / 2, 1, g.w - breit - 1), ly = y0 - h - 5 >= 1 ? y0 - h - 5 : Math.min(y1 + 2, g.h - h - 5);
+    ctx.fillStyle = pal.kreis;
+    ctx.fillRect(lx, ly, breit, h + 4);
+    ctx.fillStyle = pal.bg;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, lx + 4, ly + (h + 4) / 2);
+  }
+
+  function zeichneFeld(ctx, w, h, sz, z, pal, opt) {
+    opt = opt || {};
+    var auswahl = opt.auswahl === undefined ? -1 : opt.auswahl;
+    var g = geometrie(w, sz), c = g.c;
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, w, h);
+    zeichneKarte(ctx, g, sz, pal);
+    zeichneWege(ctx, g, sz, z, pal, auswahl);
+    if (auswahl >= 0) { zeichneAuswahl(ctx, g, sz, z, pal, auswahl); }
+    z.fahrzeuge.forEach(function (v) {
+      var m = mitte(g, v.x, v.y);
+      zeichen(ctx, m[0], m[1], c, v.art, pal);
+      v.marken.forEach(function (a) { marke(ctx, m[0], m[1], c, a, pal); });
+      if (v.vorrang !== null && (c >= 13 || v.i === auswahl)) {
+        ctx.fillStyle = v.art === "wartet" ? pal.text : pal.bg;
+        ctx.font = "bold " + Math.round(Math.max(8, c * 0.45)) + "px " + SCHRIFT;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(v.vorrang), m[0], m[1] + 0.5);
+      }
+      if (v.i === auswahl) {
+        ctx.strokeStyle = pal.auswahl;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(m[0], m[1], c * 0.64, 0, 2 * Math.PI);
+        ctx.stroke();
+      }
+    });
+    umrandung(ctx, g, z, pal);
+  }
+
+  /* Zeichen der Legende */
+  function symbol(ctx, art, w, h, pal) {
+    var cx = w / 2, cy = h / 2, c = 18;
+    ctx.fillStyle = pal.gang;
+    ctx.fillRect(0, 0, w, h);
+    if (art === "faehrt" || art === "wartet" || art === "steht" || art === "frei") { zeichen(ctx, cx, cy, c, art, pal); }
+    else if (art === "kreis" || art === "dahinter" || art === "erbt" || art === "hervor") { zeichen(ctx, cx, cy, c, "wartet", pal); marke(ctx, cx, cy, c, art, pal); }
+    else if (art === "troedelt") { zeichen(ctx, cx, cy + 1, 16, "wartet", pal); marke(ctx, cx, cy + 1, 16, art, pal); }
+    else if (art === "regal") { ctx.fillStyle = pal.regal; ctx.fillRect(cx - 14, cy - 9, 28, 18); }
+    else if (art === "einbahn") { ctx.strokeStyle = pal.pfeil; ctx.lineWidth = 2; winkelpfeil(ctx, cx - 4, cy, 1, 0, 5); winkelpfeil(ctx, cx + 10, cy, 1, 0, 5); }
+    else if (art === "ziel") {
+      ctx.strokeStyle = pal.ziel; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, 7, 0, 2 * Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - 11, cy); ctx.lineTo(cx + 11, cy); ctx.moveTo(cx, cy - 11); ctx.lineTo(cx, cy + 11); ctx.stroke();
+    } else if (art === "weg") {
+      ctx.strokeStyle = farbe(0); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(cx - 16, cy + 6); ctx.lineTo(cx - 4, cy + 6); ctx.lineTo(cx - 4, cy - 6); ctx.lineTo(cx + 14, cy - 6); ctx.stroke();
+    } else if (art === "reserviert") {
+      ctx.save(); ctx.globalAlpha = 0.45; ctx.fillStyle = pal.faehrt; ctx.fillRect(cx - 16, cy - 7, 14, 14); ctx.fillRect(cx + 2, cy - 7, 14, 14); ctx.restore();
+    }
+  }
+
+  return {
+    LANG: LANG, FARBEN: FARBEN, klemme: klemme, palette: palette, vorbereiten: vorbereiten, zustand: zustand, auswerten: auswerten,
+    reserviert: reserviert, beschreibung: beschreibung, fahrzeugText: fahrzeugText, geometrie: geometrie, mitte: mitte, treffer: treffer,
+    zeichneFeld: zeichneFeld, symbol: symbol
+  };
+})();
+if (typeof module !== "undefined" && module.exports) { module.exports = Kern; }
+</script>
+
+<script id="ui">
+"use strict";
+(function () {
+  if (typeof document === "undefined") { return; }
+  var DATEN = JSON.parse(document.getElementById("daten").textContent);
+  var DUNKEL = !!DATEN.dunkel;
+  if (DUNKEL) { document.documentElement.classList.add("dunkel"); }
+  var DAUER = Math.max.apply(null, DATEN.felder.map(function (f) { return f.szene.bis - f.szene.von; }));
+  var START = DATEN.felder[0].szene.von;
+  var reduziert = typeof window.matchMedia === "function" && !!window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var S = { s: 0, spielt: false, tempo: reduziert ? 2 : 5, felder: [], letzteMs: null, schmutzig: true, srLetzt: 0, auswahl: -1 };
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, attrs, text) {
+    var e = document.createElement(tag);
+    if (attrs) { Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); }); }
+    if (text !== undefined && text !== null) { e.textContent = text; }
+    return e;
+  }
+  function setzeText(knoten, text) { if (knoten._t !== text) { knoten._t = text; knoten.textContent = text; } }
+  function anzeigeS() { return reduziert ? Math.floor(S.s) : S.s; }
+  function zeitText() { return "Takt " + (START + Math.floor(S.s)) + " von " + (START + DAUER); }
+
+  function baueFeld(daten) {
+    var sz = Kern.vorbereiten(daten.szene);
+    var wurzel = el("section", { "class": "feld" });
+    wurzel.appendChild(el("h2", null, daten.titel));
+    if (sz.untertitel) { wurzel.appendChild(el("p", { "class": "unter" }, sz.untertitel)); }
+    var leinwand = el("canvas", { "class": "leinwand", role: "img", tabindex: "0", "aria-label": "Draufsicht: " + daten.titel });
+    leinwand.textContent = "Draufsicht; der Stand steht im Absatz für Screenreader.";
+    wurzel.appendChild(leinwand);
+    var liste = el("div", { "class": "zaehler" }), zahlen = [];
+    var namen = [];
+    if (sz.fertig) { namen.push("Ziele erreicht"); }
+    namen.push("stehen " + Kern.LANG + " Takte oder länger", "warten kürzer");
+    (sz.zaehler || []).forEach(function (e) { namen.push(e[0]); });
+    namen.forEach(function (name) {
+      var d = el("div"), b = el("b", null, "0");
+      d.appendChild(b); d.appendChild(el("span", null, name)); liste.appendChild(d);
+      zahlen.push(b);
+    });
+    wurzel.appendChild(liste);
+    var info = el("p", { "class": "auswahl" }, "");
+    wurzel.appendChild(info);
+    var f = { sz: sz, titel: daten.titel, wurzel: wurzel, zahlen: zahlen, info: info, leinwand: leinwand, ctx: leinwand.getContext("2d"), breite: 0, z: null, g: null };
+    leinwand.addEventListener("click", function (ev) { antippen(f, ev); });
+    return f;
+  }
+  function antippen(f, ev) {
+    if (!f.z || !f.g) { return; }
+    var r = f.leinwand.getBoundingClientRect();
+    var i = Kern.treffer(f.g, f.z, ev.clientX - r.left, ev.clientY - r.top);
+    waehle(i === S.auswahl ? -1 : i);
+  }
+  function waehle(i) {
+    S.auswahl = i;
+    $("auswahl").value = String(i);
+    S.schmutzig = true;
+  }
+  function groesse(f) {
+    var w = Math.floor(f.leinwand.clientWidth || 0);
+    if (!w) { return false; }
+    var dpr = window.devicePixelRatio || 1;
+    if (w !== f.breite || dpr !== f.dpr) {
+      f.breite = w; f.dpr = dpr; f.g = Kern.geometrie(w, f.sz); f.hoehe = f.g.h;
+      f.leinwand.width = Math.round(w * dpr);
+      f.leinwand.height = Math.round(f.hoehe * dpr);
+      f.leinwand.style.height = f.hoehe + "px";
+    }
+    return true;
+  }
+  function zeichneAlles() {
+    var pal = Kern.palette(DUNKEL);
+    S.felder.forEach(function (f) {
+      if (!groesse(f)) { return; }
+      f.ctx.setTransform(f.dpr, 0, 0, f.dpr, 0, 0);
+      var z = Kern.auswerten(f.sz, f.sz.von + anzeigeS());
+      Kern.zeichneFeld(f.ctx, f.breite, f.hoehe, f.sz, z, pal, { auswahl: S.auswahl });
+      f.z = z;
+      var werte = [];
+      if (f.sz.fertig) { werte.push(z.fertig); }
+      werte.push(z.stehend, z.wartend);
+      z.extra.forEach(function (e) { werte.push(e[1]); });
+      werte.forEach(function (w, k) { setzeText(f.zahlen[k], String(w)); });
+      setzeText(f.info, S.auswahl >= 0 && S.auswahl < f.sz.n ? Kern.fahrzeugText(f.sz, z, S.auswahl) : "");
+    });
+  }
+  function srAktualisieren(erzwingen) {
+    var jetzt = Date.now();
+    if (!erzwingen && jetzt - S.srLetzt < 2000) { return; }
+    S.srLetzt = jetzt;
+    var teile = [zeitText() + "."];
+    S.felder.forEach(function (f) { if (f.z) { teile.push(f.titel + ": " + Kern.beschreibung(f.sz, f.z)); } });
+    setzeText($("sr-text"), teile.join(" "));
+  }
+  function zeigeSteuerung() {
+    var r = $("regler");
+    r.value = String(Math.floor(S.s));
+    r.setAttribute("aria-valuetext", zeitText());
+    setzeText($("zeit-text"), String(START + Math.floor(S.s)));
+    setzeText($("b-spiel"), S.spielt ? "Pause" : "Abspielen");
+  }
+  function setzeS(s) { S.s = Math.max(0, Math.min(DAUER, s)); S.schmutzig = true; }
+  function ganz() { return reduziert ? Math.floor(S.s) : Math.round(S.s); }       // angehalten steht immer ein Zustand des Protokolls
+  function einTakt(richtung, mal) { setzeS(ganz() + richtung * mal); }
+  function spielen(ein) {
+    S.spielt = !!ein;
+    if (S.spielt && S.s >= DAUER) { S.s = 0; }
+    if (!S.spielt) { S.s = ganz(); }
+    S.letzteMs = null;
+    S.schmutzig = true;
+  }
+  function tempoWahl(richtung) {
+    var sel = $("tempo"), n = sel.children.length, idx = 0, i;
+    for (i = 0; i < n; i++) { if (String(sel.children[i].value) === String(S.tempo)) { idx = i; } }
+    idx = Math.max(0, Math.min(n - 1, idx + richtung));
+    S.tempo = Number(sel.children[idx].value);
+    sel.value = String(S.tempo);
+  }
+  function schritt(ms) {
+    if (S.spielt) {
+      if (S.letzteMs !== null) {
+        S.s += Math.min(0.25, (ms - S.letzteMs) / 1000) * S.tempo;
+        if (S.s >= DAUER) { S.s = DAUER; S.spielt = false; }
+        S.schmutzig = true;
+      }
+      S.letzteMs = ms;
+    } else {
+      S.letzteMs = null;
+    }
+    if (S.schmutzig) {
+      S.schmutzig = false;
+      zeichneAlles();
+      zeigeSteuerung();
+      srAktualisieren(!S.spielt);
+    }
+    window.requestAnimationFrame(schritt);
+  }
+  function legendenEintraege() {
+    var szenen = DATEN.felder.map(function (f) { return f.szene; });
+    function hat(pruef) { return szenen.some(pruef); }
+    var aus = [["faehrt", "fährt (gefüllter Kreis)"], ["wartet", "wartet seit 1 bis " + (Kern.LANG - 1) + " Takten (Ring)"],
+      ["steht", "steht seit " + Kern.LANG + " Takten oder länger (Quadrat)"]];
+    if (hat(function (s) { return s._leerlauf; })) { aus.push(["frei", "ohne Auftrag (Raute)"]); }
+    aus.push(["regal", "Regalblock (nicht befahrbar)"]);
+    if (hat(function (s) { return s.karte.einbahn.length > 0; })) { aus.push(["einbahn", "nur in Pfeilrichtung befahrbar"]); }
+    if (hat(function (s) { return s._arten.kreis; })) { aus.push(["kreis", "gehört zum Wartekreis (eingerahmt)"]); }
+    if (hat(function (s) { return s._arten.dahinter; })) { aus.push(["dahinter", "wartet hinter dem Wartekreis (gestrichelt)"]); }
+    if (hat(function (s) { return s._arten.troedelt; })) { aus.push(["troedelt", "trödelndes Fahrzeug (Dreieck)"]); }
+    if (hat(function (s) { return s._arten.erbt; })) { aus.push(["erbt", "hat in diesem Takt einen Vorrang geerbt"]); }
+    if (hat(function (s) { return s._arten.hervor; })) { aus.push(["hervor", "hervorgehoben"]); }
+    if (hat(function (s) { return !!s.wege; })) { aus.push(["weg", "Weg je Fahrzeug, Kästchen am Ende"]); }
+    if (hat(function (s) { return !!s.ziel; })) { aus.push(["ziel", "Ziel des gewählten Fahrzeugs"]); }
+    if (hat(function (s) { return !!s.plaene; })) { aus.push(["reserviert", "reservierte Felder des gewählten Fahrzeugs (Zahl = Takte voraus)"]); }
+    return aus;
+  }
+  function zeichneLegende() {
+    if (!$("legendenkasten").open) { return; }
+    var pal = Kern.palette(DUNKEL), cs = $("legende").querySelectorAll("canvas");
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i], ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1;
+      c.width = Math.round(44 * dpr); c.height = Math.round(30 * dpr);
+      c.style.width = "44px"; c.style.height = "30px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      Kern.symbol(ctx, c.getAttribute("data-art"), 44, 30, pal);
+    }
+  }
+
+  // Streamlit misst die Höhe des Rahmens so, dass er nur wachsen kann; darum meldet die Seite ihre Inhaltshöhe zusätzlich selbst.
+  function meldeHoeheAnStreamlit() {
+    var eltern = window.parent;
+    if (!eltern || eltern === window || typeof ResizeObserver === "undefined") { return; }
+    new ResizeObserver(function () {
+      window.setTimeout(function () {
+        var kasten = document.body.getBoundingClientRect();
+        if (kasten.height > 0) {
+          eltern.postMessage({ type: "streamlit:iframe:setSize", width: Math.ceil(kasten.width), height: Math.ceil(kasten.height) }, "*");
+        }
+      }, 0);
+    }).observe(document.body);
+  }
+
+  function start() {
+    var felder = $("felder");
+    if (DATEN.felder.length > 1) { felder.classList.add("zwei"); }
+    DATEN.felder.forEach(function (d) { var f = baueFeld(d); felder.appendChild(f.wurzel); S.felder.push(f); });
+    var ul = $("legende");
+    legendenEintraege().forEach(function (eintrag) {
+      var li = el("li");
+      li.appendChild(el("canvas", { width: "44", height: "30", "aria-hidden": "true", "data-art": eintrag[0] }));
+      li.appendChild(el("span", null, eintrag[1]));
+      ul.appendChild(li);
+    });
+    var anzahl = Math.max.apply(null, DATEN.felder.map(function (f) { return f.szene.n; })), sel = $("auswahl"), i;
+    for (i = 0; i < anzahl; i++) { sel.appendChild(el("option", { value: String(i) }, String(i + 1))); }
+    var vorgabe = DATEN.felder[0].szene.hervor;
+    if (typeof vorgabe === "number" && vorgabe >= 0 && vorgabe < anzahl) { waehle(vorgabe); }
+    $("tempo").value = String(S.tempo);
+    $("regler").max = String(DAUER);
+    $("legendenkasten").addEventListener("toggle", zeichneLegende);
+    $("tempo").addEventListener("change", function () { S.tempo = Number($("tempo").value); S.letzteMs = null; });
+    $("auswahl").addEventListener("change", function () { waehle(Number($("auswahl").value)); });
+    $("b-anfang").addEventListener("click", function () { spielen(false); setzeS(0); });
+    $("b-zurueck").addEventListener("click", function () { einTakt(-1, 1); });
+    $("b-vor").addEventListener("click", function () { einTakt(1, 1); });
+    $("b-spiel").addEventListener("click", function () { spielen(!S.spielt); });
+    $("regler").addEventListener("input", function () { setzeS(Number($("regler").value)); });
+    document.addEventListener("keydown", function (ev) {
+      var tg = ev.target, tag = tg && tg.tagName ? tg.tagName : "", taste = ev.key;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) { return; }
+      if (taste === " " || ev.code === "Space") {
+        if (tag === "BUTTON" || tag === "SELECT" || tag === "SUMMARY") { return; }
+        ev.preventDefault(); spielen(!S.spielt);
+      } else if (taste === "ArrowLeft" || taste === "ArrowRight") {
+        if (tag === "INPUT" || tag === "SELECT") { return; }
+        ev.preventDefault(); einTakt(taste === "ArrowLeft" ? -1 : 1, ev.shiftKey ? 10 : 1);
+      } else if (taste === "Home" || taste === "End") {
+        if (tag === "INPUT" || tag === "SELECT") { return; }
+        ev.preventDefault(); setzeS(taste === "Home" ? 0 : DAUER);
+      } else if (taste === "+" || taste === "-") {
+        if (tag === "SELECT") { return; }
+        ev.preventDefault(); tempoWahl(taste === "+" ? 1 : -1);
+      }
+    });
+    var neu = function () { S.schmutzig = true; };
+    if (typeof ResizeObserver !== "undefined") {
+      var ro = new ResizeObserver(neu);
+      S.felder.forEach(function (f) { ro.observe(f.leinwand); });
+    }
+    window.addEventListener("resize", neu);
+    meldeHoeheAnStreamlit();
+    zeigeSteuerung();
+    zeichneAlles();
+    window.requestAnimationFrame(schritt);
+  }
+  start();
+})();
+</script>
+</body>
+</html>
